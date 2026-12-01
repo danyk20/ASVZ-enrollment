@@ -78,7 +78,8 @@ The weekday is in German:
 Start the app **2 minutes before** enrolment opens. In the example: Tuesday at **19:13**.
 
 Why 2 minutes early? The app logs in, waits for the opening and then sends the enrolment
-35 to 55 seconds after the opening time. The wait makes it work even if your computer's
+3 to 10 seconds after the opening time; if ASVZ refuses, it tries again up to 10 times, every
+3 to 10 seconds, until it succeeds or the class is full. The wait makes it work even if your computer's
 clock is a little off. (It may start up to 10 minutes early. Starting earlier than that ends
 with a "too early" error.)
 
@@ -589,7 +590,7 @@ First look at the log file (see [Every week](#every-week)). Find the message in 
 | `SWITCH edu-ID showed a page this app cannot answer` or `ASVZ wants an extra step` | Your account needs something only a person can do | Log in once in your browser at <https://schalter.asvz.ch/tn/>, accept whatever it asks, then test again. If it asks for a code every time, this app can't log in for you. |
 | `… too early. The app waits for the opening only if it is at most 0:10:00 away` | The task started more than 10 minutes before enrolment opens | Check the weekday and time in your schedule against Part 1. |
 | `… closed … too late` | The task started after enrolment closed | Same: check weekday and time. |
-| `ASVZ refused the enrolment (HTTP …)` | ASVZ said no, often because the class is full | Read ASVZ's message after it. If the class fills in seconds, there is nothing more the app can do. |
+| `ASVZ refused the enrolment (HTTP …)` | ASVZ said no, often because the class is full. The app already tried again up to 10 times | Read ASVZ's message after it. If the class fills in seconds, there is nothing more the app can do. |
 | `The series has probably ended` | The weekly class has no more dates | Find the new lesson id (Part 1) and update it. |
 | `uv was not found` or `uv is not recognized` | uv is missing | Repeat the step "Install uv", then close and reopen the terminal. |
 | `Network problem: …` | No internet at that moment | Check the computer's connection, e.g. Wi-Fi in sleep mode. |

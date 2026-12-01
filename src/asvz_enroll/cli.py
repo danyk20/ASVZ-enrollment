@@ -11,13 +11,16 @@ import httpx
 from asvz_enroll.email_notification import send_email
 from asvz_enroll.enrolment_timing import (
     DEFAULT_LONGEST_WAIT_FOR_OPENING,
+    MAX_RETRIES,
+    pause,
+    random_delay,
     safe_sending_time,
     wait_until,
 )
-from asvz_enroll.errors import AsvzEnrollError, EnrolmentWindowError
+from asvz_enroll.errors import AsvzEnrollError, EnrolmentRefusedError, EnrolmentWindowError
 from asvz_enroll.lesson_api import enrol, get_lesson, lesson_page_url, my_enrolment
 from asvz_enroll.login import log_in
-from asvz_enroll.models import Lesson
+from asvz_enroll.models import AccessToken, Enrolment, Lesson
 from asvz_enroll.settings import (
     EARLY_START_MINUTES_KEY,
     LESSON_ID_KEY,
@@ -112,13 +115,49 @@ def _enrol(request: EnrolmentRequest, lesson: Lesson, now: datetime) -> str:
         )
         wait_until(sending_time)
 
-    enrolment = enrol(lesson.id, token)
+    enrolment, retries = _enrol_with_retries(lesson, token)
     sent = datetime.now().astimezone()
+    retried = f" after {retries} {'retry' if retries == 1 else 'retries'}" if retries else ""
     return (
         f"Enrolled: {lesson.describe()}, place {enrolment.place_number}.\n"
-        f"Request sent {sent:%H:%M:%S} by this computer's clock, "
+        f"Request sent {sent:%H:%M:%S} by this computer's clock{retried}, "
         f"{_describe_duration(sent - lesson.enrolment_opens)} after enrolment opened."
     )
+
+
+def _enrol_with_retries(lesson: Lesson, token: AccessToken) -> tuple[Enrolment, int]:
+    """Send the enrolment; if ASVZ refuses it, try again up to MAX_RETRIES times.
+
+    A refusal right after the opening most likely means the request arrived before enrolment
+    opened by ASVZ's clock. ASVZ's answer for that case has not been observed, so any refusal
+    is retried, unless the lesson turns out to be full or the place turns out to be ours.
+    Returns the enrolment and how many retries it took.
+    """
+    for retry in range(MAX_RETRIES + 1):
+        try:
+            return enrol(lesson.id, token), retry
+        except EnrolmentRefusedError as refusal:
+            existing_enrolment = my_enrolment(lesson.id, token)
+            if existing_enrolment:
+                return existing_enrolment, retry
+            current = get_lesson(lesson.id)
+            if current.places_taken >= current.places_total:
+                raise EnrolmentRefusedError(
+                    f"{refusal}\nThe lesson is full "
+                    f"({current.places_taken} of {current.places_total} places taken)."
+                ) from refusal
+            if retry == MAX_RETRIES:
+                raise EnrolmentRefusedError(
+                    f"{refusal}\nGave up after {MAX_RETRIES} retries."
+                ) from refusal
+            delay = random_delay()
+            print(
+                f"ASVZ refused the enrolment, maybe because it is not open yet by ASVZ's clock. "
+                f"Retry {retry + 1} of {MAX_RETRIES} in {delay.total_seconds():.1f} seconds.",
+                flush=True,
+            )
+            pause(delay)
+    raise AssertionError("unreachable")
 
 
 def _require_reachable_enrolment(
